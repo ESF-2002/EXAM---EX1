@@ -1,17 +1,37 @@
 using EcommerceApi.Models;
 using EcommerceApi.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
-builder.Services.AddSingleton<IProductService, ProductService>();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.SwaggerDoc("v1", new Microsoft.OpenApi.Models.OpenApiInfo
+    {
+        Title = "EcommerceApi",
+        Version = "v1",
+        Description = "API e-commerce minimal (produits, commandes)"
+    });
+
+    var xmlFile = System.IO.Path.ChangeExtension(System.Reflection.Assembly.GetExecutingAssembly().Location, ".xml");
+    if (System.IO.File.Exists(xmlFile))
+    {
+        options.IncludeXmlComments(xmlFile);
+    }
+});
+
+builder.Services.AddDbContext<EcommerceApi.Data.EcommerceDbContext>(options =>
+    options.UseInMemoryDatabase("EcommerceDb"));
+
+builder.Services.AddScoped<IProductService, EfProductService>();
+
+
 builder.Services.AddScoped<IOrderService, OrderService>();
 
 var app = builder.Build();
 
-// Always expose a plain-text root useful in terminal (no dependency on browser)
 app.MapGet("/", (IProductService ps) =>
 {
     var products = ps.GetAllProducts();
@@ -42,7 +62,12 @@ app.MapGet("/products", (IProductService productService) =>
     return Results.Ok(products);
 })
 .WithName("GetProducts")
-.WithOpenApi();
+.WithOpenApi(operation =>
+{
+    operation.Summary = "Récupère la liste des produits";
+    operation.Description = "Retourne tous les produits disponibles avec leur prix et stock";
+    return operation;
+});
 
 // POST /orders - Créer une commande
 app.MapPost("/orders", async ([FromBody] OrderRequest request, IOrderService orderService) =>
@@ -57,7 +82,29 @@ app.MapPost("/orders", async ([FromBody] OrderRequest request, IOrderService ord
     return Results.Ok(result.OrderResponse);
 })
 .WithName("CreateOrder")
-.WithOpenApi();
+.WithOpenApi(operation =>
+{
+    operation.Summary = "Créer une commande";
+    operation.Description = "Crée une commande à partir d'un JSON contenant la liste des produits et un code promo optionnel";
+
+    // Document request body schema using OrderRequest
+    operation.RequestBody = new Microsoft.OpenApi.Models.OpenApiRequestBody
+    {
+        Content =
+        {
+            ["application/json"] = new Microsoft.OpenApi.Models.OpenApiMediaType
+            {
+                Schema = new Microsoft.OpenApi.Models.OpenApiSchema { Reference = new Microsoft.OpenApi.Models.OpenApiReference { Type = Microsoft.OpenApi.Models.ReferenceType.Schema, Id = nameof(OrderRequest) } }
+            }
+        }
+    };
+
+    // Document success response
+    operation.Responses["200"] = new Microsoft.OpenApi.Models.OpenApiResponse { Description = "OK" };
+    operation.Responses["400"] = new Microsoft.OpenApi.Models.OpenApiResponse { Description = "Bad Request - validation errors" };
+
+    return operation;
+});
 
 // Provide a browser-friendly GET /orders to explain the API (POST /orders is the actual endpoint)
 app.MapGet("/orders", (HttpRequest req) =>
@@ -77,7 +124,9 @@ app.MapGet("/orders", (HttpRequest req) =>
 // Print info into the terminal at startup so the user sees everything in console
 try
 {
-    var productService = app.Services.GetRequiredService<IProductService>();
+    // Resolve scoped services from a created scope (avoid resolving scoped service from root)
+    using var scope = app.Services.CreateScope();
+    var productService = scope.ServiceProvider.GetRequiredService<IProductService>();
     var products = productService.GetAllProducts();
 
     Console.WriteLine("------------------------------");
@@ -103,5 +152,4 @@ catch (Exception ex)
 
 app.Run();
 
-// Rendre Program accessible pour les tests
 public partial class Program { }

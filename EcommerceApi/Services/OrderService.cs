@@ -24,7 +24,9 @@ public class OrderService : IOrderService
 
         decimal preDiscountSubtotal = 0m; // somme avant remise produit
 
-        // Validation des produits
+        var reserved = new List<(int productId, int qty)>();
+
+        // Validation des produits + tentative de réservation atomique
         foreach (var productRequest in request.Products)
         {
             var product = _productService.GetProductById(productRequest.Id);
@@ -35,11 +37,16 @@ public class OrderService : IOrderService
                 continue;
             }
 
-            if (productRequest.Quantity > product.Stock)
+            // Try to reserve atomically
+            var reservedOk = _productService.TryReserveStock(productRequest.Id, productRequest.Quantity);
+            if (!reservedOk)
             {
                 errors.Add($"Il n'y a que {product.Stock} exemplaires pour le produit {product.Name}");
                 continue;
             }
+
+            // mark reserved for possible rollback
+            reserved.Add((productRequest.Id, productRequest.Quantity));
 
             decimal lineBase = product.Price * productRequest.Quantity; // before product discount
             preDiscountSubtotal += lineBase;
@@ -60,9 +67,14 @@ public class OrderService : IOrderService
             });
         }
 
-        // Si des erreurs existent, retourner sans créer la commande
+        // Si des erreurs existent, rollback des réservations et retourner
         if (errors.Count > 0)
         {
+            foreach (var r in reserved)
+            {
+                _productService.ReleaseStock(r.productId, r.qty);
+            }
+
             return new OrderResult
             {
                 IsSuccess = false,
@@ -79,7 +91,8 @@ public class OrderService : IOrderService
         {
             var code = request.PromoCode.Trim().ToUpperInvariant();
 
-            if (!_promoCodes.ContainsKey(code))
+            var promo = _productService.GetPromoByCode(code);
+            if (promo == null)
             {
                 errors.Add("Le code promo est invalide");
             }
@@ -89,14 +102,18 @@ public class OrderService : IOrderService
             }
             else
             {
-                // récupérer pourcentage en décimal (0.20m pour 20%)
-                promoDiscountPercentage = _promoCodes[code];
+                promoDiscountPercentage = promo.Percentage;
             }
         }
 
-        // Si erreur de code promo, retourner
+        // Si erreur de code promo, rollback réservations et retourner
         if (errors.Count > 0)
         {
+            foreach (var r in reserved)
+            {
+                _productService.ReleaseStock(r.productId, r.qty);
+            }
+
             return new OrderResult
             {
                 IsSuccess = false,
@@ -133,11 +150,7 @@ public class OrderService : IOrderService
         // Calcul du total final (remises additives)
         var finalTotal = subtotal - orderDiscountAmount - promoDiscountAmount;
 
-        // Mise à jour des stocks
-        foreach (var productRequest in request.Products)
-        {
-            _productService.UpdateStock(productRequest.Id, productRequest.Quantity);
-        }
+        // Note: stocks already reserved atomically; no further UpdateStock calls needed
 
         return new OrderResult
         {

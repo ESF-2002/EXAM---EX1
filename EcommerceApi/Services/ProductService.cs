@@ -52,4 +52,31 @@ public class ProductService : IProductService
             return true;
         }
     }
+
+    public bool TryReserveStock(int productId, int quantity)
+    {
+        lock (_lock)
+        {
+            var product = _products.FirstOrDefault(p => p.Id == productId);
+            if (product == null) return false;
+            if (product.Stock < quantity) return false;
+            product.Stock -= quantity;
+            return true;
+        }
+    }
+
+    public void ReleaseStock(int productId, int quantity)
+    {
+        lock (_lock)
+        {
+            var product = _products.FirstOrDefault(p => p.Id == productId);
+            if (product == null) return;
+            product.Stock += quantity;
+        }
+    }
+
+    public Promo? GetPromoByCode(string code)
+    {
+        return null;
+    }
 }

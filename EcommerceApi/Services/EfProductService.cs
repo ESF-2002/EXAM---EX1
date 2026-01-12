@@ -12,13 +12,11 @@ public class EfProductService : IProductService
     public EfProductService(EcommerceDbContext db)
     {
         _db = db;
-        // Ensure database created and seeded
         _db.Database.EnsureCreated();
     }
 
     public List<ProductDto> GetAllProducts()
     {
-        // Read-only projection
         return _db.Products.AsNoTracking()
             .Select(p => new ProductDto { Id = p.Id, Name = p.Name, Price = p.Price, Stock = p.Stock })
             .ToList();
