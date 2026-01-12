@@ -1,0 +1,42 @@
+﻿# .gitignore pour le projet EcommerceApi
+
+# Visual Studio / Rider / .NET
+bin/
+obj/
+**/bin/
+**/obj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Rider
+.idea/
+*.iml
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# NuGet
+*.nupkg
+/packages/
+
+# VS Code
+.vscode/
+
+
+
+.cache/
+
+# Temporary files
+*.tmp
+*.temp
+
+# Ignore published output
+publish/
+
+
